@@ -7,8 +7,9 @@ from rich.align import Align
 from rich.columns import Columns
 from rich.style import Style
 from rich.rule import Rule
-from models.cohort import CohortAnalysis
-from config.settings import logger
+
+from src.models.cohort import CohortAnalysis
+from src.config.settings import logger
 
 console = Console()
 

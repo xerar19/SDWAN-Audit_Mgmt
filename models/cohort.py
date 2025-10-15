@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from typing import Dict, Set, List, Tuple
-from models.device_template import DeviceTemplate
+from src.models.device_template import DeviceTemplate
 
 @dataclass
 class CohortAnalysis:

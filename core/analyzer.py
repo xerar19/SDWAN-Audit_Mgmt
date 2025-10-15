@@ -2,9 +2,10 @@ import re
 import math
 from collections import Counter, defaultdict
 from typing import Dict, Set, Iterable, Optional, Tuple
-from models.device_template import DeviceTemplate
-from models.cohort import CohortAnalysis
-from config.settings import CONFIG, logger
+
+from src.models.device_template import DeviceTemplate
+from src.models.cohort import CohortAnalysis
+from src.config.settings import CONFIG, logger
 
 class TemplateAnalyzer:
     def __init__(self, client):

@@ -4,7 +4,8 @@ from rich.panel import Panel
 from rich.text import Text
 from rich.align import Align
 from rich import box
-from config.settings import logger
+
+from src.config.settings import logger
 
 console = Console()
 

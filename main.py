@@ -17,12 +17,12 @@ from rich import box
 from cisco_sdwan.base.rest_api import Rest, RestAPIException
 
 # Módulos internos
-from config.settings import CONFIG, logger
-from core.client import VManageClient
-from core.analyzer import TemplateAnalyzer
-from core.exporter import DataExporter
-from ui.renderer import UIRenderer
-from ui.interactive import display_interactive_results
+from src.config.settings import CONFIG, logger
+from src.core.client import VManageClient
+from src.core.analyzer import TemplateAnalyzer
+from src.core.exporter import DataExporter
+from src.ui.renderer import UIRenderer
+from src.ui.interactive import display_interactive_results
 
 console = Console()
 
