@@ -1,208 +1,291 @@
 import questionary
-from rich.console import Console
+from rich.console import Console, Group
 from rich.panel import Panel
 from rich.text import Text
 from rich.align import Align
 from rich.rule import Rule
 from rich import box
-from rich.console import Group
 
 from src.config.settings import logger
 
 console = Console()
 
+# ──────────────────────────────────────────────────────────────────────────────
+# Helpers de navegación
+# ──────────────────────────────────────────────────────────────────────────────
+EXIT = "Salir"
+BACK = "Volver"
+BACK_MAIN = "Volver menú principal"
+
+def _safe_select(prompt: str, choices: list, default=None):
+    """
+    Envuelve questionary.select y maneja None/ESC de forma uniforme.
+    Devuelve el string elegido o BACK si el usuario cancela.
+    """
+    try:
+        ans = questionary.select(prompt, choices=choices, default=default).ask()
+        if ans is None:
+            return BACK  # ESC/Enter vacío => tratamos como volver
+        return ans
+    except KeyboardInterrupt:
+        return EXIT
+
+def _select_cohort(cohorts: dict):
+    labels = list(cohorts.keys())
+    if not labels:
+        return None, None
+    if len(labels) == 1:
+        lbl = labels[0]
+    else:
+        lbl = _safe_select("Selecciona cohorte:", labels + [BACK, EXIT], default=labels[0])
+        if lbl in (BACK, EXIT):
+            return lbl, None
+    return lbl, cohorts.get(lbl)
+
+def _select_template_in_cohort(analysis):
+    names = sorted([t.name for t in analysis.templates.values()])
+    if not names:
+        return None
+    choice = _safe_select("Selecciona Template:", names + [BACK, EXIT], default=names[0])
+    return choice
+
+def _select_two_templates_in_cohort(analysis):
+    names = sorted([t.name for t in analysis.templates.values()])
+    if len(names) < 2:
+        return None, None
+    t1 = _safe_select("Selecciona el PRIMER template (A):", names + [BACK, EXIT], default=names[0])
+    if t1 in (BACK, EXIT):
+        return t1, None
+    remaining = [n for n in names if n != t1]
+    t2 = _safe_select("Selecciona el SEGUNDO template (B):", remaining + [BACK, EXIT], default=remaining[0])
+    return t1, t2
+
+def _device_str(d):  # helper de etiqueta
+    return f"{d.hostname} ({d.system_ip})"
+
+def _devices_in_cohort(devices, device_to_template, analysis):
+    allowed = set(analysis.templates.keys())
+    return [d for d in devices if device_to_template.get(d.uuid) in allowed]
+
+def _select_device_in_cohort(devices, device_to_template, analysis, prompt="Selecciona Dispositivo:"):
+    devs = _devices_in_cohort(devices, device_to_template, analysis)
+    if not devs:
+        return None
+    options = [_device_str(d) for d in devs]
+    choice = _safe_select(prompt, options + [BACK, EXIT], default=options[0])
+    if choice in (BACK, EXIT):
+        return choice
+    return next((d for d in devs if _device_str(d) == choice), None)
+
+def _select_two_devices_in_cohort(devices, device_to_template, analysis):
+    devs = _devices_in_cohort(devices, device_to_template, analysis)
+    if len(devs) < 2:
+        return None, None
+    opts = [_device_str(d) for d in devs]
+    a = _safe_select("Selecciona el PRIMER dispositivo (A):", opts + [BACK, EXIT], default=opts[0])
+    if a in (BACK, EXIT):
+        return a, None
+    remaining = [o for o in opts if o != a]
+    b = _safe_select("Selecciona el SEGUNDO dispositivo (B):", remaining + [BACK, EXIT], default=remaining[0])
+    if b in (BACK, EXIT):
+        return b, None
+    d1 = next(d for d in devs if _device_str(d) == a)
+    d2 = next(d for d in devs if _device_str(d) == b)
+    return d1, d2
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Menú principal estructurado
+# ──────────────────────────────────────────────────────────────────────────────
 def display_interactive_results(orchestrator, results):
-    """Muestra los resultados en modo interactivo con navegación completa (ahora con volver/salir)"""
+    """TUI jerárquico: 
+       1) Analizar (Template | Configuración) 
+       2) Comparar (Template | Configuración) 
+       3) Salir
+    """
     devices = results["devices"]
     device_to_template = results["device_to_template"]
     template_map = results["template_map"]
     cohorts = results["cohorts"]
 
-    try:
-        console.print("\n")
-        from src.ui.renderer import UIRenderer
-        ui = UIRenderer(orchestrator.analyzer)
+    from src.ui.renderer import UIRenderer
+    ui = UIRenderer(orchestrator.analyzer)
 
+    try:
+        # Resumen + inventario al entrar
+        console.print("\n")
         console.print(ui.render_summary_panel(
             total_devices=len(devices),
             total_templates=len(template_map),
             total_cohorts=len(cohorts),
-            baseline_mode=list(cohorts.values())[0].baseline_method if cohorts else "N/A"
+            baseline_mode=(list(cohorts.values())[0].baseline_method if cohorts else "N/A")
         ))
-
         console.print("\n")
         console.print(ui.render_devices_table(devices, device_to_template, template_map))
 
-        # === Bucle principal de cohortes ===
-        for idx, (label, analysis) in enumerate(cohorts.items(), 1):
+        # ── Loop principal
+        while True:
             console.print("\n")
-            console.print(Rule(style="blue"))
+            console.print(Rule("MENÚ PRINCIPAL", style="cyan"))
+            main_choice = _safe_select(
+                "¿Qué quieres hacer?",
+                ["Analizar", "Comparar", EXIT],
+                default="Analizar"
+            )
+            if main_choice == EXIT:
+                console.print("\n[red bold]Saliendo del modo interactivo...[/red bold]\n")
+                return
 
-            cohort_title = Text()
-            cohort_title.append(f"COHORTE {idx}/{len(cohorts)}: ", style="bold cyan")
-            cohort_title.append(label, style="bold white")
-
-            cohort_info = Text()
-            cohort_info.append(f"Templates: {len(analysis.templates)}  ", style="white")
-            cohort_info.append(f"|  Baseline: {len(analysis.baseline)}  ", style="white")
-            cohort_info.append(f"|  Método: {analysis.baseline_method}", style="white")
-
-            console.print(Panel(
-                Group(Align.center(cohort_title), Text(""), Align.center(cohort_info)),
-                style="blue", border_style="cyan", box=box.ROUNDED, expand=True
-            ))
-
-            console.print(ui.render_baseline_table(analysis.baseline, analysis.baseline_method, label))
-            console.print(ui.render_outliers_table(analysis))
-
-            template_names = sorted([tmpl.name for tmpl in analysis.templates.values()])
-            last_choice = None
-
-            # === Bucle de navegación dentro de cohorte ===
-            while True:
-                choices = (
-                    template_names
-                    + ["[Comparar 2 Templates]",
-                       "[Ver Configuración de Dispositivo]",
-                       "[Comparar Configuración de 2 Dispositivos]",
-                       "[Volver al resumen]",
-                       "[Salir]"]
-                )
-                default = last_choice if last_choice in choices else choices[0]
-
-                choice = questionary.select(
-                    f"\nNavegar Device Templates de '{label}':",
-                    choices=choices,
-                    default=default
-                ).ask()
-
-                if not choice:
-                    continue
-                if choice == "[Salir]":
-                    console.print("\n[red bold]Saliendo del modo interactivo...[/red bold]\n")
-                    return
-                if choice == "[Volver al resumen]":
-                    break
-
-                # === Ver configuración de dispositivo ===
-                if choice == "[Ver Configuración de Dispositivo]":
-                    device_choices = [
-                        f"{d.hostname} ({d.system_ip})"
-                        for d in devices
-                        if (device_to_template.get(d.uuid) in analysis.templates)
-                    ]
-                    if not device_choices:
-                        console.print("[yellow]No hay dispositivos disponibles[/yellow]")
-                        continue
-
-                    device_choice = questionary.select(
-                        "Selecciona un dispositivo:",
-                        choices=device_choices + ["[Volver]", "[Salir]"]
-                    ).ask()
-
-                    if not device_choice or device_choice in ("[Volver]", "[Salir]"):
-                        if device_choice == "[Salir]":
-                            console.print("\n[red bold]Saliendo...[/red bold]")
-                            return
-                        continue
-
-                    selected_device = next(
-                        (d for d in devices if f"{d.hostname} ({d.system_ip})" == device_choice),
-                        None
+            # ============================
+            # 1) ANALIZAR
+            # ============================
+            if main_choice == "Analizar":
+                while True:
+                    sub_choice = _safe_select(
+                        "Analizar:",
+                        ["Template", "Configuración", BACK_MAIN, EXIT],
+                        default="Template"
                     )
-                    if not selected_device:
-                        continue
+                    if sub_choice in (BACK_MAIN, EXIT):
+                        if sub_choice == EXIT:
+                            console.print("\n[red bold]Saliendo...[/red bold]\n")
+                            return
+                        break  # volver al menú principal
 
-                    template_id = device_to_template.get(selected_device.uuid)
-                    template = template_map.get(template_id)
-                    if not template:
-                        continue
+                    # 1.1) Analizar → Template
+                    if sub_choice == "Template":
+                        lbl, analysis = _select_cohort(cohorts)
+                        if lbl in (BACK, EXIT) or analysis is None:
+                            if lbl == EXIT:
+                                console.print("\n[red bold]Saliendo...[/red bold]\n")
+                                return
+                            continue
 
-                    config_input = orchestrator.client.fetch_device_config_input(template_id, selected_device.uuid)
-                    console.print(ui.render_device_config_with_values(selected_device, template, config_input))
-                    continue
+                        # Mostrar baseline y outliers de esa cohorte
+                        console.print("\n")
+                        console.print(ui.render_baseline_table(analysis.baseline, analysis.baseline_method, lbl))
+                        console.print(ui.render_outliers_table(analysis))
 
-                # === Comparar configuración de 2 dispositivos ===
-                if choice == "[Comparar Configuración de 2 Dispositivos]":
-                    device_choices = [
-                        f"{d.hostname} ({d.system_ip})"
-                        for d in devices
-                        if (device_to_template.get(d.uuid) in analysis.templates)
-                    ]
-                    if len(device_choices) < 2:
-                        console.print("[yellow]Se necesitan al menos 2 dispositivos para comparar[/yellow]")
-                        continue
+                        tname = _select_template_in_cohort(analysis)
+                        if tname in (BACK, EXIT) or not tname:
+                            if tname == EXIT:
+                                console.print("\n[red bold]Saliendo...[/red bold]\n")
+                                return
+                            continue
 
-                    console.print(Panel(Align.center(Text("COMPARACIÓN DE CONFIGURACIÓN", style="bold white")),
-                                        style="blue", border_style="cyan", box=box.ROUNDED))
+                        # ID del template y diff
+                        tid = next((tid for tid, t in analysis.templates.items() if t.name == tname), None)
+                        if tid:
+                            console.print("\n")
+                            console.print(ui.render_diff_table(
+                                tname,
+                                analysis.feature_sets[tid],
+                                analysis.baseline
+                            ))
+                        continue  # permanecer en Analizar
 
-                    device1_choice = questionary.select(
-                        "Selecciona el PRIMER dispositivo (A):",
-                        choices=device_choices + ["[Volver]", "[Salir]"]
-                    ).ask()
-                    if not device1_choice or device1_choice in ("[Volver]", "[Salir]"):
-                        if device1_choice == "[Salir]": return
-                        continue
+                    # 1.2) Analizar → Configuración (un dispositivo)
+                    if sub_choice == "Configuración":
+                        lbl, analysis = _select_cohort(cohorts)
+                        if lbl in (BACK, EXIT) or analysis is None:
+                            if lbl == EXIT:
+                                console.print("\n[red bold]Saliendo...[/red bold]\n")
+                                return
+                            continue
 
-                    remaining = [d for d in device_choices if d != device1_choice]
-                    device2_choice = questionary.select(
-                        "Selecciona el SEGUNDO dispositivo (B):",
-                        choices=remaining + ["[Volver]", "[Salir]"]
-                    ).ask()
-                    if not device2_choice or device2_choice in ("[Volver]", "[Salir]"):
-                        if device2_choice == "[Salir]": return
-                        continue
+                        sel = _select_device_in_cohort(devices, device_to_template, analysis)
+                        if sel in (BACK, EXIT) or sel is None:
+                            if sel == EXIT:
+                                console.print("\n[red bold]Saliendo...[/red bold]\n")
+                                return
+                            continue
 
-                    device1 = next((d for d in devices if f"{d.hostname} ({d.system_ip})" == device1_choice), None)
-                    device2 = next((d for d in devices if f"{d.hostname} ({d.system_ip})" == device2_choice), None)
-                    if not (device1 and device2):
-                        continue
+                        template_id = device_to_template.get(sel.uuid)
+                        template = template_map.get(template_id)
+                        if not template:
+                            console.print("[yellow]No se encontró el template del dispositivo seleccionado[/yellow]")
+                            continue
 
-                    t1, t2 = device_to_template.get(device1.uuid), device_to_template.get(device2.uuid)
-                    temp1, temp2 = template_map.get(t1), template_map.get(t2)
-                    if temp1 and temp2:
-                        cfg1 = orchestrator.client.fetch_device_config_input(t1, device1.uuid)
-                        cfg2 = orchestrator.client.fetch_device_config_input(t2, device2.uuid)
-                        console.print(ui.render_config_comparison_with_values(device1, device2, temp1, temp2, cfg1, cfg2))
-                    continue
+                        cfg = orchestrator.client.fetch_device_config_input(template_id, sel.uuid)
+                        console.print("\n")
+                        console.print(ui.render_device_config_with_values(sel, template, cfg))
+                        continue  # permanecer en Analizar
 
-                # === Comparar 2 templates ===
-                if choice == "[Comparar 2 Templates]":
-                    if len(template_names) < 2:
-                        console.print("[yellow]Se necesitan al menos 2 templates para comparar[/yellow]")
-                        continue
+            # ============================
+            # 2) COMPARAR
+            # ============================
+            if main_choice == "Comparar":
+                while True:
+                    sub_choice = _safe_select(
+                        "Comparar:",
+                        ["Template", "Configuración", BACK_MAIN, EXIT],
+                        default="Template"
+                    )
+                    if sub_choice in (BACK_MAIN, EXIT):
+                        if sub_choice == EXIT:
+                            console.print("\n[red bold]Saliendo...[/red bold]\n")
+                            return
+                        break  # volver a menú principal
 
-                    console.print(Panel(Align.center(Text("MODO COMPARACIÓN", style="bold white")),
-                                        style="blue", border_style="cyan", box=box.ROUNDED))
+                    # 2.1) Comparar → Template (A vs B)
+                    if sub_choice == "Template":
+                        lbl, analysis = _select_cohort(cohorts)
+                        if lbl in (BACK, EXIT) or analysis is None:
+                            if lbl == EXIT:
+                                console.print("\n[red bold]Saliendo...[/red bold]\n")
+                                return
+                            continue
 
-                    t1 = questionary.select("Selecciona el PRIMER template (A):",
-                                            choices=template_names + ["[Volver]", "[Salir]"]).ask()
-                    if not t1 or t1 in ("[Volver]", "[Salir]"):
-                        if t1 == "[Salir]": return
-                        continue
+                        t1, t2 = _select_two_templates_in_cohort(analysis)
+                        if t1 in (BACK, EXIT) or not t1 or not t2:
+                            if t1 == EXIT or t2 == EXIT:
+                                console.print("\n[red bold]Saliendo...[/red bold]\n")
+                                return
+                            continue
 
-                    remaining = [t for t in template_names if t != t1]
-                    t2 = questionary.select("Selecciona el SEGUNDO template (B):",
-                                            choices=remaining + ["[Volver]", "[Salir]"]).ask()
-                    if not t2 or t2 in ("[Volver]", "[Salir]"):
-                        if t2 == "[Salir]": return
-                        continue
+                        id1 = next((tid for tid, t in analysis.templates.items() if t.name == t1), None)
+                        id2 = next((tid for tid, t in analysis.templates.items() if t.name == t2), None)
+                        if id1 and id2:
+                            console.print("\n")
+                            console.print(ui.render_comparison_table(
+                                t1, t2,
+                                analysis.feature_sets[id1],
+                                analysis.feature_sets[id2]
+                            ))
+                        continue  # permanecer en Comparar
 
-                    id1 = next((tid for tid, tmpl in analysis.templates.items() if tmpl.name == t1), None)
-                    id2 = next((tid for tid, tmpl in analysis.templates.items() if tmpl.name == t2), None)
-                    if id1 and id2:
-                        console.print(ui.render_comparison_table(
-                            t1, t2, analysis.feature_sets[id1], analysis.feature_sets[id2]
+                    # 2.2) Comparar → Configuración (dispositivo A vs B)
+                    if sub_choice == "Configuración":
+                        lbl, analysis = _select_cohort(cohorts)
+                        if lbl in (BACK, EXIT) or analysis is None:
+                            if lbl == EXIT:
+                                console.print("\n[red bold]Saliendo...[/red bold]\n")
+                                return
+                            continue
+
+                        d1, d2 = _select_two_devices_in_cohort(devices, device_to_template, analysis)
+                        if d1 in (BACK, EXIT) or not d1 or not d2:
+                            if d1 == EXIT or d2 == EXIT:
+                                console.print("\n[red bold]Saliendo...[/red bold]\n")
+                                return
+                            continue
+
+                        t1 = device_to_template.get(d1.uuid)
+                        t2 = device_to_template.get(d2.uuid)
+                        temp1 = template_map.get(t1)
+                        temp2 = template_map.get(t2)
+                        if not (temp1 and temp2):
+                            console.print("[yellow]No se encontraron templates de uno o ambos dispositivos[/yellow]")
+                            continue
+
+                        cfg1 = orchestrator.client.fetch_device_config_input(t1, d1.uuid)
+                        cfg2 = orchestrator.client.fetch_device_config_input(t2, d2.uuid)
+
+                        console.print("\n")
+                        console.print(ui.render_config_comparison_with_values(
+                            d1, d2, temp1, temp2, cfg1, cfg2
                         ))
-                    continue
-
-                # === Navegar un template específico ===
-                last_choice = choice
-                template_id = next((tid for tid, tmpl in analysis.templates.items() if tmpl.name == choice), None)
-                if template_id:
-                    console.print(ui.render_diff_table(choice, analysis.feature_sets[template_id], analysis.baseline))
+                        continue  # permanecer en Comparar
 
     except Exception as e:
         logger.exception(f"Error inesperado en modo interactivo: {e}")
         console.print(Panel(Text(f"Error inesperado: {e}", style="red bold")))
-
