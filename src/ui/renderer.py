@@ -17,7 +17,7 @@ console = Console()
 
 # === Función auxiliar retrocompatible ===
 def safe_panel(*args, title=None, title_style=None, **kwargs):
-    """Crea un Panel aplicando title_style solo si está soportado."""
+    """Crea un Panel de Rich con soporte para title_style opcional"""
     panel = Panel(*args, title=title, **kwargs)
     if title_style:
         try:

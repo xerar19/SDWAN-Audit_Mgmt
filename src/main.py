@@ -4,9 +4,11 @@ SD-WAN Configuration Audit Manager
 ===================================
 
 Herramienta profesional para auditoría de Device Templates y Feature Templates en vManage/Sastre.
-Versión modular con TODAS las funcionalidades del monolítico incluyendo acceso a valores reales.
 
-Autor: Network Automation Team
+Autor: Xerar
+Linkedin: https://www.linkedin.com/in/gerardoacevedo/
+GitHub: https://github.com/xerar19/
+
 Versión: 2.1.0
 """
 
