@@ -1,0 +1,29 @@
+ # SD-WAN Audit Manager - Dependencies
+# Python >= 3.8
+
+# Core dependencies
+cisco-sdwan
+rich
+questionary
+python-dotenv
+
+# Optional dependencies for extended functionality
+# Uncomment if needed:
+
+# For advanced logging
+# loguru
+
+# For data analysis
+# pandas
+# numpy
+
+# For testing
+# pytest
+# pytest-cov
+# pytest-mock
+
+# For development
+# black
+# flake8
+# mypy
+# pylint
