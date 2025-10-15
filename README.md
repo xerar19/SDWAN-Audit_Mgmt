@@ -1,71 +1,121 @@
-# CORRECCIÓN: BadTenantException en vManage no multi-tenant
-# ============================================================================
+# SD-WAN Configuration Audit Manager
 
-## PROBLEMA
-El error "BadTenantException: Tenant is only applicable to provider accounts 
-in multi-tenant deployments" ocurre cuando se pasa un valor vacío ("") como 
-tenant_name a un vManage que NO es multi-tenant.
+Herramienta profesional de auditoría de configuraciones en entornos Cisco SD-WAN (vManage/Sastre), desarrollada por el Network Automation Team. Permite analizar, comparar y exportar resultados de manera interactiva o automatizada.
 
-## SOLUCIÓN
+## Características principales
 
-### 1. Reemplaza src/config/settings.py
-   - Archivo corregido: settings.py
-   - Cambio clave 1: VMANAGE_TENANT = os.getenv("VMANAGE_TENANT") or None
-   - Cambio clave 2: VMANAGE_URL se construye correctamente desde VMANAGE_IP + puerto
+- Auditoría completa de Device Templates y Feature Templates.
+- Modo interactivo (TUI) con menús jerárquicos claros:
+- Analizar → Template o Configuración.
+- Comparar → Templates o Configuraciones.
+- Salir o volver al menú principal en cualquier momento.
+- Modo no interactivo (CLI) para integración en CI/CD o automatizaciones.
+- Extracción de valores reales de configuración desde vManage.
+- Exportación de resultados en formato JSON y CSV.
+- Interfaz visual mejorada con Rich y Questionary.
 
-### 2. Corrige src/main.py en dos lugares:
-   
-   a) Línea ~154 (función run_interactive):
-      tenant = os.getenv("VMANAGE_TENANT") or None
-   
-   b) Línea ~220 (función run_non_interactive):
-      tenant = os.getenv("VMANAGE_TENANT") or None
+## Requisitos
+	•	Python >= 3.9
+	•	Librerías principales:
+	   •	rich>=14.2.0
+	   •	questionary
+	   •	cisco-sdwan-sdk
+	   •	pandas
 
-### 3. Actualiza tu archivo .env
-   - Si NO usas multi-tenant: COMENTA o ELIMINA la línea VMANAGE_TENANT
-   - Si usas multi-tenant: Déjala con el valor del tenant
-   - Ver ejemplo en: .env.example
 
-## ARCHIVOS GENERADOS
-- settings.py                    → Reemplaza src/config/settings.py
-- main_py_corrections.txt        → Guía para corregir main.py
-- .env.example                   → Plantilla para tu archivo .env
+# Instalación
 
-## CÓMO APLICAR
-1. cp settings.py src/config/settings.py
-2. Edita src/main.py según main_py_corrections.txt
-3. Revisa tu .env y quita/comenta VMANAGE_TENANT si no lo usas
-4. Ejecuta: python -m src.main
+## Crear entorno virtual y activar
 
-## VERIFICACIÓN
-Después de aplicar los cambios, el código debería manejar correctamente:
-- VMANAGE_TENANT vacío → None (no se pasa a la API)
-- VMANAGE_TENANT con valor → Se pasa a la API
-- VMANAGE_TENANT no definido → None (no se pasa a la API)
-- VMANAGE_URL definida → Se usa directamente
-- VMANAGE_IP definida → Se construye https://IP:PUERTO (puerto por defecto 443)
+```bash
+python3 -m venv venv
+source venv/bin/activate
+````
 
-## DETALLES TÉCNICOS
+## Instalar dependencias
 
-### Corrección 1: VMANAGE_TENANT
-```python
-# ANTES (causaba BadTenantException):
-VMANAGE_TENANT = os.getenv("VMANAGE_TENANT") or ""  # "" no es válido
-
-# DESPUÉS:
-VMANAGE_TENANT = os.getenv("VMANAGE_TENANT") or None  # None = sin tenant
+```bash
+pip install -r requirements.txt
 ```
 
-### Corrección 2: VMANAGE_URL desde VMANAGE_IP
-```python
-# ANTES (faltaba esquema y puerto):
-VMANAGE_URL = os.getenv("VMANAGE_URL") or os.getenv("VMANAGE_IP") or ""
 
-# DESPUÉS:
-VMANAGE_URL = os.getenv("VMANAGE_URL")
-if not VMANAGE_URL:
-    vmanage_ip = os.getenv("VMANAGE_IP")
-    if vmanage_ip:
-        vmanage_port = os.getenv("VMANAGE_PORT", "443")
-        VMANAGE_URL = f"https://{vmanage_ip}:{vmanage_port}"
+## Variables de entorno necesarias
+
+
+|Variable	|Descripción	|Ejemplo|
+|------------|------------|------------|
+|VMANAGE_URL / VMANAGE_IP|	URL o IP de vManage|	https://vmanage.miempresa.com|
+|VMANAGE_USER|	Usuario de vManage	|admin|
+|VMANAGE_PASSWORD|	Password de vManage	|supersecreto|
+|VMANAGE_TENANT	(Opcional)| Tenant multiempresa|	Tenant1
+
+
+
+# Uso
+
+## Modo interactivo (recomendado)
 ```
+python -m src.main
+```
+Te guiará a través de un menú con opciones de análisis y comparación, tanto de plantillas como de configuraciones reales.
+
+## Modo no interactivo (automatizado)
+```
+python -m src.main --non-interactive \
+    --template-regex "^PROD_" \
+    --baseline-mode majority \
+    --baseline-threshold 0.9 \
+    --cohort-mode deviceType \
+    --export prod_audit_2024
+```
+## Ejemplo de salida
+```
+Análisis Completado
+Cohorte: ISR1100X
+  Templates: 18
+  Baseline: 15 features
+  Método: intersección exacta
+Resultados exportados: audit_2024.{json,csv}
+```
+
+## Estructura del proyecto
+```
+src/
+├── main.py                 # Punto de entrada principal
+├── core/                   # Lógica de análisis y exportación
+├── ui/                     # Interfaz Rich + Questionary
+│   ├── renderer.py         # Renderizado visual
+│   └── interactive.py      # Menú interactivo
+├── models/                 # Modelos de datos (Device, Template, Cohort...)
+└── config/                 # Configuraciones globales y logger
+```
+
+## Logging
+
+El nivel de logging se controla desde el CLI o variable de entorno:
+```
+python -m src.main --log-level DEBUG
+```
+o bien:
+```
+export LOG_LEVEL=DEBUG
+```
+Los logs se almacenan en sdwan_audit.log y se muestran en pantalla con formato enriquecido (RichHandler).
+
+## Exportación de resultados
+
+- JSON: resultados completos de análisis por cohorte, dispositivo y baseline.
+- CSV: resumen de features y desviaciones por template.
+
+Los archivos se generan en el directorio actual con el prefijo elegido:
+
+```
+export_prefix.json
+export_prefix.csv
+```
+
+⸻
+
+# Autores
+Gerardo Acevedo (@2025)
+
